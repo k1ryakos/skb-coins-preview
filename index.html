@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#161039">
+<title>Закрытый просмотр</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#fffbef;background:#100b2c;display:grid;place-items:center;min-height:100vh;min-height:100dvh;font:500 17px/1.5 system-ui,sans-serif}
+main{width:min(90vw,460px);text-align:center;padding:24px}h1{font-size:clamp(22px,6vw,32px);line-height:1.2;margin:24px 0 12px}
+p{margin:0;color:#d4d0f9}svg{width:72px}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#100b2c}
+@media(prefers-reduced-motion:no-preference){main.busy svg{animation:bob .7s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-8px)}}}
+</style></head>
+<body><main role="status"><svg viewBox="0 0 20 20" fill="#ffb02d" shape-rendering="crispEdges" aria-hidden="true"><path d="M6 1h8v2h3v3h2v8h-2v3h-3v2H6v-2H3v-3H1V6h2V3h3z"/><path fill="#ffe36a" d="M6 2h8v2h2v2h2v6h-2v3h-2v1H6v-1H4v-3H2V6h2V4h2z"/><path fill="#a34a24" d="M9 4h2v3h4v2h-2v2h1v3h-2v-1H8v1H6v-3h1V9H5V7h4z"/></svg>
+<h1>Закрытый просмотр</h1><p>Открой полную ссылку, которую тебе прислали.</p></main>
+<script type="module">
+const status=document.querySelector('main');
+function message(title,detail,loading=false){
+  status.classList.toggle('busy',loading);
+  status.querySelector('h1').textContent=title;
+  status.querySelector('p').textContent=detail;
+}
+async function load(){
+  const fragment=location.hash.slice(1);
+  if(!/^[A-Za-z0-9_-]{43}$/.test(fragment))return;
+  message('Открываем демо','Загружаем иллюстрации…',true);
+  const bytes=Uint8Array.from(atob(fragment.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+  const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt']);
+  const response=await fetch('./cb00d3bb0e36410f.bin',{credentials:'omit'});
+  if(!response.ok)throw Error('fetch');
+  const data=new Uint8Array(await response.arrayBuffer());
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
+  const stream=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const {pages,media}=await new Response(stream).json();
+  for(const path in media){
+    const value=media[path], split=value.indexOf(',');
+    const raw=Uint8Array.from(atob(value.slice(split+1)),c=>c.charCodeAt(0));
+    media[path]=URL.createObjectURL(new Blob([raw],{type:value.slice(5,value.indexOf(';'))}));
+  }
+  for(const name in pages)pages[name]=pages[name].replace(/assets\/[\w.-]+/g,path=>media[path]);
+  let frame;
+  function view(path){
+    const route=new URL(path,'https://preview.invalid/');
+    const name=route.pathname.slice(1);
+    if(!Object.hasOwn(pages,name))return;
+    if(!frame||window.route.pathname!==route.pathname||window.route.search!==route.search){
+      window.route=route;
+      const next=document.createElement('iframe');
+      next.title='Просмотр сайта';
+      next.onload=()=>{
+        if(frame!==next)return;
+        const doc=next.contentDocument;
+        document.title=doc.title;
+        doc.addEventListener('click',event=>{
+          const a=event.target.closest('a[href]');
+          if(!a)return;
+          const link=a.getAttribute('href');
+          if(!/^(#|(?:index|people|catalog)\.html)/.test(link))return;
+          event.preventDefault();
+          window.navigate(link.startsWith('#')?name+route.search+link:link);
+        });
+        if(route.hash)doc.getElementById(route.hash.slice(1))?.scrollIntoView({block:name==='people.html'?'center':'start',behavior:'instant'});
+      };
+      frame=next;
+      next.srcdoc=pages[name];
+      document.body.replaceChildren(next);
+    }else{
+      window.route=route;
+      const target=frame.contentDocument.getElementById(route.hash.slice(1));
+      if(target)target.scrollIntoView();
+      else frame.contentWindow.scrollTo(0,0);
+    }
+  }
+  window.navigate=path=>{history.pushState({path},'');view(path)};
+  window.addEventListener('popstate',()=>view(history.state?.path||'index.html'));
+  view(history.state?.path||'index.html');
+}
+load().catch(()=>message('Не удалось открыть демо','Проверь полную ссылку и обнови страницу в современном браузере.'));
+</script></body></html>
