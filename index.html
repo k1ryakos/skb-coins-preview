@@ -27,7 +27,7 @@ async function load(){
   message('Открываем демо','Загружаем иллюстрации…',true);
   const bytes=Uint8Array.from(atob(fragment.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
   const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt']);
-  const response=await fetch('./dc5fa8ab04d63746.bin',{credentials:'omit'});
+  const response=await fetch('./d6d20cda72b61b0b.bin',{credentials:'omit'});
   if(!response.ok)throw Error('fetch');
   const data=new Uint8Array(await response.arrayBuffer());
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
