@@ -11,6 +11,12 @@
 main{width:min(90vw,460px);text-align:center;padding:24px}h1{font-size:clamp(22px,6vw,32px);line-height:1.2;margin:24px 0 12px}
 p{margin:0;color:#d4d0f9}svg{width:72px}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#100b2c}
 @media(prefers-reduced-motion:no-preference){main.busy svg{animation:bob .7s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-8px)}}}
+iframe{top:42px;height:calc(100% - 42px)}
+nav{position:fixed;inset:0 0 auto;display:flex;height:42px;align-items:center;justify-content:center;gap:4px;background:#19143a;font:600 13px system-ui;color:#cec9eb}
+button{color:white;border:0;border-radius:6px;background:transparent;padding:7px 10px;font:inherit;cursor:pointer}
+button:hover,button[aria-current]{background:#533bb6}
+nav span{margin-right:12px}nav button:last-child{color:#fac986}
+@media(max-width:620px){nav span{display:none}nav button{padding:7px 6px}}
 </style></head>
 <body><main role="status"><svg viewBox="0 0 20 20" fill="#ffb02d" shape-rendering="crispEdges" aria-hidden="true"><path d="M6 1h8v2h3v3h2v8h-2v3h-3v2H6v-2H3v-3H1V6h2V3h3z"/><path fill="#ffe36a" d="M6 2h8v2h2v2h2v6h-2v3h-2v1H6v-1H4v-3H2V6h2V4h2z"/><path fill="#a34a24" d="M9 4h2v3h4v2h-2v2h1v3h-2v-1H8v1H6v-3h1V9H5V7h4z"/></svg>
 <h1>Закрытый просмотр</h1><p>Открой полную ссылку, которую тебе прислали.</p></main>
@@ -26,23 +32,43 @@ async function load(){
   if(!/^[A-Za-z0-9_-]{43}$/.test(fragment))return;
   message('Открываем демо','Загружаем иллюстрации…',true);
   const bytes=Uint8Array.from(atob(fragment.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
-  const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt']);
-  const response=await fetch('./d6d20cda72b61b0b.bin',{credentials:'omit'});
+  const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt','encrypt']);
+  const response=await fetch('./12ef0bb14dd4dcd9.bin',{credentials:'omit'});
   if(!response.ok)throw Error('fetch');
   const data=new Uint8Array(await response.arrayBuffer());
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));
   const stream=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const {pages,media}=await new Response(stream).json();
+  const {pages,media,demo}=await new Response(stream).json();
   for(const path in media){
     const value=media[path], split=value.indexOf(',');
     const raw=Uint8Array.from(atob(value.slice(split+1)),c=>c.charCodeAt(0));
     media[path]=URL.createObjectURL(new Blob([raw],{type:value.slice(5,value.indexOf(';'))}));
   }
   for(const name in pages)pages[name]=pages[name].replace(/assets\/[\w.-]+/g,path=>media[path]);
-  let frame;
+  const slot='skb-demo-v1-'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('-');
+  window.demo=await Function(demo+'\nreturn Demo')().start(key,media,slot);
+  const bar=document.createElement('nav');
+  bar.innerHTML='<span>Демо · данные в этом браузере</span><button data-path="index.html">Игра</button><button data-path="admin">HR</button><button data-path="me">ЛК сотрудника</button><button data-path="catalog.html">Магазин</button><button id="reset">Сброс</button>';
+  let person='',frame;
+  window.employeeRoute=path=>{
+    window.route=new URL(path,window.route);
+    person=window.route.searchParams.get('person')||'';
+    history.replaceState({path},'');
+  };
+  bar.onclick=async event=>{
+    const path=event.target.dataset.path;
+    if(path)window.navigate(path+(person&&['me','catalog.html'].includes(path)?'?person='+person:''));
+    if(event.target.id==='reset'&&confirm('Удалить все тестовые изменения в этом браузере?')){
+      await window.demo.reset();
+      history.replaceState(null,'');
+      location.reload();
+    }
+  };
   function view(path){
     const route=new URL(path,'https://preview.invalid/');
-    const name=route.pathname.slice(1);
+    const page=route.pathname.slice(1)||'index.html';
+    const name=({me:'employee.html',admin:'admin.html'})[page]||page;
+    for(const button of bar.querySelectorAll('button'))button.toggleAttribute('aria-current',button.dataset.path===page);
     if(!Object.hasOwn(pages,name))return;
     if(!frame||window.route.pathname!==route.pathname||window.route.search!==route.search){
       window.route=route;
@@ -57,17 +83,21 @@ async function load(){
           const a=event.target.closest('a[href]');
           if(!a)return;
           const link=a.getAttribute('href');
-          if(!/^(#|(?:index|people|catalog)\.html)/.test(link))return;
+          if(!/^(#|\/(?!\/)|(?:index|people|catalog)\.html)/.test(link))return;
           event.preventDefault();
-          window.navigate(link.startsWith('#')?name+route.search+link:link);
+          window.navigate(link.startsWith('#')?page+route.search+link:link);
         });
         if(route.hash)doc.getElementById(route.hash.slice(1))?.scrollIntoView({block:name==='people.html'?'center':'start',behavior:'instant'});
       };
       frame=next;
       next.srcdoc=pages[name];
-      document.body.replaceChildren(next);
+      document.body.replaceChildren(bar,next);
     }else{
       window.route=route;
+      if(page==='admin'){
+        frame.contentWindow.dispatchEvent(new Event('hashchange'));
+        return;
+      }
       if(name==='index.html'&&frame.contentWindow.adventureNav){
         frame.contentWindow.adventureNav.navigate(route.hash.slice(1)||'intro',false);
         return;
